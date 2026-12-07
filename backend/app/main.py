@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from app.config import settings
+from app.config import Settings
+
+settings = Settings()
 
 app = FastAPI(
     title=settings.app_name,
