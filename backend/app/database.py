@@ -4,7 +4,9 @@ from sqlalchemy.ext.asyncio import (
     AsyncSession,
 )
 from sqlalchemy import text
-from app.config import settings
+from app.config import Settings
+
+settings = Settings()
 
 engine = create_async_engine(
     settings.database_url,
