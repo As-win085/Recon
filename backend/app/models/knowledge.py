@@ -52,6 +52,13 @@ class KnowledgeDocument(Base):
         onupdate=lambda: datetime.now(timezone.utc),
     )
 
+    # Organization ownership
+    organization_id = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+
     # Relationship to chunks
     chunks = relationship(
         "KnowledgeChunk",
@@ -62,6 +69,7 @@ class KnowledgeDocument(Base):
     __table_args__ = (
         Index("ix_knowledge_documents_policy_id", "policy_id"),
         Index("ix_knowledge_documents_department", "department"),
+        Index("ix_knowledge_documents_organization_id", "organization_id"),
     )
 
 
@@ -94,7 +102,15 @@ class KnowledgeChunk(Base):
         back_populates="chunks",
     )
 
+    # Organization ownership
+    organization_id = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+
     __table_args__ = (
         Index("ix_knowledge_chunks_document_id", "document_id"),
         Index("ix_knowledge_chunks_chunk_index", "chunk_index"),
+        Index("ix_knowledge_chunks_organization_id", "organization_id"),
     )

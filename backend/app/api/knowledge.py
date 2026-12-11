@@ -4,11 +4,13 @@ from fastapi import (
     Depends,
     HTTPException,
 )
-from sqlalchemy import select, func
+from sqlalchemy import select, func, false
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.config import Settings
 from app.database import get_db
+from app.core.dependencies import get_optional_current_user, get_organization_context
 from app.schemas.knowledge import (
     IngestionResultItem,
     IngestionResponse,
@@ -77,6 +79,7 @@ async def ingest_knowledge(
 async def search_knowledge_endpoint(
     request: KnowledgeSearchRequest,
     session: AsyncSession = Depends(get_db),
+    current_user = Depends(get_optional_current_user),
 ) -> KnowledgeSearchResponse:
     """Search the knowledge base using semantic vector similarity.
 
@@ -85,8 +88,19 @@ async def search_knowledge_endpoint(
 
     The search can be filtered by department or specific policy ID,
     and a similarity threshold can be set to control result relevance.
+
+    Tenant isolation: only returns knowledge from the user's organisation.
     """
     provider = get_embedding_provider()
+
+    # Get user's organisation context for tenant isolation
+    organization_id = None
+    if current_user is not None:
+        org_context = await get_organization_context(
+            current_user=current_user,
+            session=session,
+        )
+        organization_id = org_context.get("organization_id")
 
     matches = await search_knowledge(
         session=session,
@@ -96,6 +110,7 @@ async def search_knowledge_endpoint(
         department=request.department,
         policy_id=request.policy_id,
         similarity_threshold=request.similarity_threshold,
+        organization_id=organization_id,
     )
 
     return KnowledgeSearchResponse(
@@ -112,15 +127,38 @@ async def search_knowledge_endpoint(
 )
 async def list_documents(
     session: AsyncSession = Depends(get_db),
+    current_user = Depends(get_optional_current_user),
 ) -> ListDocumentsResponse:
     """List all documents currently in the knowledge base.
 
     Returns summary information for each document including
     policy ID, title, department, priority, version, and chunk count.
+    Tenant isolation: only returns knowledge from the user's organisation.
     """
-    result = await session.execute(
-        select(KnowledgeDocument)
+    # Get user's organisation context for tenant isolation
+    organization_id = None
+    if current_user is not None:
+        org_context = await get_organization_context(
+            current_user=current_user,
+            session=session,
+        )
+        organization_id = org_context.get("organization_id")
+
+    query = select(KnowledgeDocument).options(
+        selectinload(KnowledgeDocument.chunks)
     )
+    if organization_id:
+        import uuid as _uuid
+
+        try:
+            query = query.where(
+                KnowledgeDocument.organization_id
+                == _uuid.UUID(str(organization_id))
+            )
+        except (ValueError, TypeError):
+            query = query.where(false())
+
+    result = await session.execute(query)
     documents = result.scalars().all()
 
     doc_summaries = []

@@ -4,12 +4,12 @@ from sqlalchemy.ext.asyncio import (
     AsyncSession,
 )
 from sqlalchemy import text
-from app.config import Settings
+from app.config import settings
 
-settings = Settings()
+_database_url = settings.database_url.strip()
 
 engine = create_async_engine(
-    settings.database_url,
+    _database_url,
     echo=settings.debug,
     pool_pre_ping=True,
     pool_size=5,
@@ -22,9 +22,16 @@ AsyncSessionLocal = async_sessionmaker(
     expire_on_commit=False,
 )
 
+
 async def get_db():
+    """Yield a session, committing on success and rolling back on error."""
     async with AsyncSessionLocal() as session:
-        yield session
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 async def check_database_connection():
     async with engine.connect() as connection:

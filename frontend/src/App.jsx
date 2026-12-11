@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
-  AlertCircle,
   AlertTriangle,
   ArrowUpRight,
   BookOpen,
@@ -13,7 +13,6 @@ import {
   LayoutDashboard,
   LoaderCircle,
   MessageSquare,
-  Plus,
   RefreshCw,
   Search,
   Send,
@@ -70,6 +69,7 @@ function Sidebar({ activeTab, setActiveTab }) {
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "assistant", label: "AI Assistant", icon: MessageSquare },
     { id: "policies", label: "Policy Explorer", icon: BookOpen },
+    { id: "policy-management", label: "Policy Management", icon: Shield },
     { id: "audit", label: "Audit History", icon: ClipboardList },
   ];
 
@@ -641,12 +641,275 @@ function LoadingState({ label }) {
   );
 }
 
-function ErrorState({ message, onRetry }) {
+function PolicyPolicyList({ policies, onEdit, onPublish }) {
   return (
-    <div className="error-state">
-      <AlertCircle size={19} />
-      <span>{message}</span>
-      {onRetry && <button className="inline-link" onClick={onRetry}>Retry</button>}
+    <div>
+      <div className="section-title">Policies ({policies.length})</div>
+      <PolicyPolicyGrid
+        policies={policies}
+        onEdit={onEdit}
+        onPublish={onPublish}
+      />
+    </div>
+  );
+}
+
+function PolicyPolicyGrid({ policies, onEdit, onPublish }) {
+  return (
+    <div className="policy-grid">
+      {policies.map((policy) => (
+        <div key={policy.id} className="policy-card">
+          <div className="policy-header">
+            <span className="policy-scope-badge">{policy.scope}</span>
+            <h3>{policy.name}</h3>
+            <span className="policy-status">{policy.status}</span>
+          </div>
+          <div className="policy-meta">
+            <span>Key: {policy.policy_key}</span>
+            {policy.organization_id && <span>Org: {policy.organization_id}</span>}
+            {policy.workspace_id && <span>Workspace: {policy.workspace_id}</span>}
+            {policy.repository_id && <span>Repo: {policy.repository_id}</span>}
+          </div>
+          <div className="policy-actions">
+            {onEdit && <button onClick={() => onEdit(policy)}>Edit</button>}
+            {onPublish && <button onClick={() => onPublish(policy)}>Publish</button>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PolicyVersionHistory() {
+  return (
+    <div>
+      <div className="section-title">Policy Version History</div>
+      <p>Version lifecycle: draft → publish → supersede. Historical versions preserved for audit.</p>
+    </div>
+  );
+}
+
+function PolicyExceptionManager() {
+  return (
+    <div>
+      <div className="section-title">Policy Exceptions</div>
+      <p>Request, approve, reject and revoke exceptions. Approvals enforce separation of duties on the server.</p>
+    </div>
+  );
+}
+
+function PolicyCreateForm() {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [policyKey, setPolicyKey] = useState("");
+  const [scope, setScope] = useState("organisation");
+  const [organizationId, setOrganizationId] = useState("");
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [repositoryId, setRepositoryId] = useState("");
+  const [error, setError] = useState(null);
+
+  const handleCreate = async (event) => {
+    event.preventDefault();
+    if (!name.trim() || !policyKey.trim()) {
+      setError("Policy name and key are required");
+      return;
+    }
+    try {
+      await reconApi.createPolicy({
+        name,
+        description: description || undefined,
+        policy_key: policyKey,
+        scope,
+        organization_id: scope === "organisation" ? organizationId || undefined : undefined,
+        workspace_id: scope === "workspace" ? workspaceId || undefined : undefined,
+        repository_id: scope === "repository" ? repositoryId || undefined : undefined,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["policies"] });
+      setName("");
+      setDescription("");
+      setPolicyKey("");
+      setScope("organisation");
+      setOrganizationId("");
+      setWorkspaceId("");
+      setRepositoryId("");
+      setError(null);
+    } catch (err) {
+      setError(err.message || "Failed to create policy");
+    }
+  };
+
+  return (
+    <form onSubmit={handleCreate} className="create-policy-form">
+      <h3>Create New Policy</h3>
+      <div className="form-group">
+        <label>Policy Name</label>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Production Release Policy"
+          required
+        />
+      </div>
+      <div className="form-group">
+        <label>Policy Key</label>
+        <input
+          value={policyKey}
+          onChange={(e) => setPolicyKey(e.target.value)}
+          placeholder="e.g. NW-ENG-001"
+          required
+        />
+      </div>
+      <div className="form-group">
+        <label>Scope</label>
+        <select value={scope} onChange={(e) => setScope(e.target.value)}>
+          <option value="platform">Platform</option>
+          <option value="organisation">Organisation</option>
+          <option value="workspace">Workspace</option>
+          <option value="repository">Repository</option>
+        </select>
+      </div>
+      {scope === "organisation" && (
+        <div className="form-group">
+          <label>Organisation ID</label>
+          <input
+            value={organizationId}
+            onChange={(e) => setOrganizationId(e.target.value)}
+            placeholder="Org UUID"
+          />
+        </div>
+      )}
+      {scope === "workspace" && (
+        <div className="form-group">
+          <label>Workspace ID</label>
+          <input
+            value={workspaceId}
+            onChange={(e) => setWorkspaceId(e.target.value)}
+            placeholder="Workspace UUID"
+          />
+        </div>
+      )}
+      {scope === "repository" && (
+        <div className="form-group">
+          <label>Repository ID</label>
+          <input
+            value={repositoryId}
+            onChange={(e) => setRepositoryId(e.target.value)}
+            placeholder="Repository UUID"
+          />
+        </div>
+      )}
+      <div className="form-group">
+        <label>Description</label>
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Policy description"
+          rows={3}
+        />
+      </div>
+      <button type="submit" className="primary-button">
+        Create Policy
+      </button>
+      {error && <p className="error-message">{error}</p>}
+    </form>
+  );
+}
+
+function PolicyManagementPage() {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState(null);
+  const { data: policies, isLoading, isError, error: queryError, refetch } =
+    useQuery({
+      queryKey: ["policies"],
+      queryFn: reconApi.listPolicies,
+      staleTime: 30000,
+    });
+
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["policies"] });
+
+  async function handleEdit(policy) {
+    const content = window.prompt(
+      `New draft content for "${policy.name}" (published version stays active):`,
+    );
+    if (content === null) return;
+    try {
+      setError(null);
+      await reconApi.editPolicy(policy.id, { content });
+      await refresh();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handlePublish(policy) {
+    try {
+      setError(null);
+      const versions = await reconApi.listPolicyVersions(policy.id);
+      const draft = versions.find((version) => version.status === "draft");
+      if (!draft) {
+        window.alert("No draft version is available to publish.");
+        return;
+      }
+      const ok = window.confirm(
+        `Publish version ${draft.version_number} of "${policy.name}"? ` +
+          "It will supersede the currently published version.",
+      );
+      if (!ok) return;
+      await reconApi.publishPolicy(policy.id, draft.version_number);
+      await refresh();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  if (isLoading) return <LoadingState label="Loading policies..." />;
+  if (isError) {
+    return <ErrorState message={queryError.message} onRetry={refetch} />;
+  }
+
+  return (
+    <div className="page-stack">
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Policy Management</h2>
+            <p>Organisation-specific policy lifecycle</p>
+          </div>
+          <BookOpen size={19} />
+        </div>
+
+        {error && <div className="error-banner">{error}</div>}
+
+        {!policies?.length ? (
+          <EmptyState
+            icon={BookOpen}
+            title="No policies yet"
+            description="Create your first policy to get started."
+          />
+        ) : (
+          <div className="policy-management">
+            <PolicyPolicyList
+              policies={policies}
+              onEdit={handleEdit}
+              onPublish={handlePublish}
+            />
+            <PolicyVersionHistory />
+            <PolicyExceptionManager />
+          </div>
+        )}
+
+        <div className="panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Create New Policy</h3>
+              <p>Start a new policy for your organisation.</p>
+            </div>
+          </div>
+          <PolicyCreateForm />
+        </div>
+      </section>
     </div>
   );
 }
@@ -761,7 +1024,14 @@ export default function App() {
       "AI Assistant",
       "Ask Recon to evaluate a request against Northwind policies.",
     ],
-    policies: ["Policy Explorer", "Search policy evidence and inspect indexed documents."],
+    policies: [
+      "Policy Explorer",
+      "Search the indexed policy corpus used by the guardrails engine.",
+    ],
+    "policy-management": [
+      "Policy Management",
+      "Create, publish, and manage organisation-specific policies with version control, assignments and exceptions.",
+    ],
     audit: ["Audit History", "Review recorded decisions and evaluation explanations."],
   };
 
@@ -791,6 +1061,10 @@ export default function App() {
           )}
 
           {activeTab === "policies" && <PolicyExplorer />}
+
+{activeTab === "policy-management" && (
+  <PolicyManagementPage />
+)}
 
           {activeTab === "audit" && <AuditPanel />}
         </div>

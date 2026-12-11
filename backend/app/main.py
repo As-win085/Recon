@@ -4,6 +4,11 @@ from app.config import Settings
 
 from app.api.knowledge import router as knowledge_router
 from app.api.guardrails import router as guardrails_router
+from app.api.organization import router as organization_router
+from app.api.policies import router as policies_router
+from app.api.assistant import router as assistant_router
+from app.api.agents import router as agents_router
+from app.auth.router import router as auth_router
 
 settings = Settings()
 
@@ -26,6 +31,11 @@ app.add_middleware(
 
 app.include_router(knowledge_router)
 app.include_router(guardrails_router)
+app.include_router(organization_router)
+app.include_router(policies_router)
+app.include_router(assistant_router)
+app.include_router(auth_router)
+app.include_router(agents_router)
 
 
 @app.get("/")

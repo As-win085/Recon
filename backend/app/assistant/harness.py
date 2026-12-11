@@ -3,6 +3,8 @@
 from openai import AsyncOpenAI
 from app.config import settings
 from app.guardrails.evaluator import evaluate_request
+from app.guardrails.policy_matcher import match_policies
+from app.core.dependencies import get_organization_context
 from app.schemas.assistant import AssistantChatResponse, AssistantChatRequest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,14 +44,28 @@ Please provide a clear, concise explanation to the employee about:
 4. What the employee needs to do next
 
 Keep the explanation professional, factual, and grounded only in the provided evidence. Do not invent policies or approvals.
-<|assistant|>""""
+<|assistant|>"""
     return prompt
 
 
-async def chat(session: AsyncSession, provider: type, message: str, actor: str | None = None) -> AssistantChatResponse:
-    """Main harness entry point: evaluate the request, then get LLM explanation."""
-    # Step 1: Run the deterministic evaluation
-    evaluation = await evaluate_request(session, message, actor)
+async def chat(
+    session: AsyncSession,
+    provider: type,
+    message: str,
+    actor: str | None = None,
+    organization_id: str | None = None,
+) -> AssistantChatResponse:
+    """Main harness entry point: evaluate the request, then get LLM explanation.
+
+    organisation_id: If provided, tenant isolation is applied during evaluation.
+    """
+    # Step 1: Run the deterministic evaluation with tenant context.
+    evaluation = await evaluate_request(
+        session=session,
+        message=message,
+        actor=actor,
+        organization_id=organization_id,
+    )
     
     # Step 2: Build the harness input and get LLM explanation
     harness_input = build_harness_input(evaluation)
@@ -61,7 +77,7 @@ async def chat(session: AsyncSession, provider: type, message: str, actor: str |
         try:
             client = AsyncOpenAI(api_key=settings.openai_api_key)
             response = await client.chat.completions.create(
-                model=settings.embedding_model,  # Reusing model config
+                model=settings.openai_model,
                 messages=[
                     {"role": "system", "content": SYSTEM_INSTRUCTIONS},
                     {"role": "user", "content": harness_input},

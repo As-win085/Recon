@@ -1,6 +1,10 @@
+import uuid
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.knowledge import KnowledgeDocument, KnowledgeChunk
 from app.knowledge.embeddings import get_embedding_provider, EmbeddingProvider
 
@@ -13,6 +17,7 @@ async def search_knowledge(
     department: str | None = None,
     policy_id: str | None = None,
     similarity_threshold: float | None = None,
+    organization_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Search the knowledge base using semantic vector similarity.
 
@@ -20,6 +25,10 @@ async def search_knowledge(
     1. Embed the query text
     2. Search for similar chunks using cosine distance
     3. Return relevant policy sections with metadata
+
+    The search respects tenant isolation - only chunks from the
+    user's organisation are returned. If organization_id is None,
+    all accessible chunks are returned (backward compatibility).
 
     Returns a list of matching results, each containing:
     - The policy section content
@@ -46,6 +55,22 @@ async def search_knowledge(
         KnowledgeDocument,
         KnowledgeChunk.document_id == KnowledgeDocument.id,
     )
+
+    # Apply organisation scoping for tenant isolation
+    # If organization_id is provided, filter to only that organisation's resources
+    # This ensures users cannot access another organisation's knowledge
+    if organization_id is not None:
+        try:
+            organization_uuid = uuid.UUID(str(organization_id))
+        except (ValueError, TypeError):
+            organization_uuid = None
+        if organization_uuid is not None:
+            stmt = stmt.where(
+                KnowledgeDocument.organization_id == organization_uuid
+            )
+        else:
+            # Fail closed: an invalid tenant id must not return other tenants.
+            return []
 
     # Apply filters
     if department:

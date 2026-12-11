@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.knowledge.embeddings import EmbeddingProvider
 from app.knowledge.retriever import search_knowledge
 from app.schemas.guardrails import PolicyEvidence
+from app.core.dependencies import get_organization_context
 
 
 def build_policy_query(intent: "GuardrailIntent", message: str) -> str:
@@ -36,6 +37,7 @@ async def match_policies(
     intent: "GuardrailIntent",
     message: str,
     top_k: int = 10,
+    organization_id: str | None = None,
 ) -> List[PolicyEvidence]:
     """Search the Phase 2 pgvector knowledge base and convert results
     into typed policy evidence.
@@ -44,6 +46,8 @@ async def match_policies(
     If your implementation returns ORM rows or uses different dictionary keys,
     adapt this mapping to the actual result. Do not silently replace missing
     evidence with invented policy text.
+
+    Tenant isolation: filters results by organisation if organization_id is provided.
     """
     query = build_policy_query(intent, message)
     results = await search_knowledge(
@@ -51,6 +55,7 @@ async def match_policies(
         query=query,
         provider=provider,
         top_k=top_k,
+        organization_id=organization_id,
     )
 
     evidence: List[PolicyEvidence] = []

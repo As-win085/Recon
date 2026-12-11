@@ -4,6 +4,11 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 
 
+# The four deterministic decisions, in precedence order:
+# block > requires_approval > warn > allow
+DecisionType = Literal["allow", "warn", "block", "requires_approval"]
+
+
 class PolicyEvidence(BaseModel):
     """Evidence from a matched Northwind policy document."""
     policy_id: str
@@ -39,6 +44,10 @@ class GuardrailEvaluationRequest(BaseModel):
     """Request to evaluate a guardrail decision."""
     message: str = Field(min_length=3, max_length=10000)
     actor: str | None = Field(default=None, max_length=255)
+    organization_id: str | None = Field(
+        default=None, max_length=36,
+        description="Organisation UUID for tenant isolation (optional)"
+    )
 
 
 class GuardrailEvaluationResponse(BaseModel):
@@ -60,3 +69,5 @@ class AuditLogResponse(BaseModel):
     decision: str
     explanation: str
     created_at: datetime
+    organization_id: UUID | None = None
+    policy_version_snapshot: list[dict] | None = None

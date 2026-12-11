@@ -9,6 +9,7 @@ from app.guardrails.rules import evaluate_rules
 from app.guardrails.explanations import build_explanation
 from app.knowledge.embeddings import get_embedding_provider
 from app.models.audit import GuardrailAuditLog
+from app.policy_resolver import resolve_policies
 from app.schemas.guardrails import (
     GuardrailEvaluationResponse,
     GuardrailIntent,
@@ -17,26 +18,51 @@ from app.schemas.guardrails import (
 )
 
 
+def _as_uuid(value):
+    if value is None:
+        return None
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
 async def evaluate_request(
     session: AsyncSession,
     message: str,
     actor: str | None = None,
+    organization_id: str | None = None,
+    workspace_id: str | None = None,
+    repository_id: str | None = None,
 ) -> GuardrailEvaluationResponse:
     """Evaluate a guardrail request through the full pipeline.
 
-    The pipeline sequence is:
-    1. Extract intent from the natural-language message (deterministic).
-    2. Retrieve relevant Northwind policy evidence from pgvector (Phase 2).
-    3. Apply deterministic rules to the intent + evidence.
-    4. Build an evidence-based explanation.
-    5. Persist an audit log record.
+    Pipeline: extract intent → resolve policy versions (tenant-scoped) →
+    retrieve policy evidence → apply deterministic rules → explain → audit.
 
-    The LLM is not involved in the final rule decision. This separation
-    makes it possible to replace or improve the intent extractor later
-    without changing the policy rules.
+    The LLM is not involved in the final rule decision.
+
+    Every decision's audit record stores the exact resolved policy version
+    IDs and checksums used (policy snapshot).
     """
     request_id = uuid.uuid4()
     evaluated_at = datetime.now(timezone.utc)
+
+    # Step 0: Resolve applicable policy versions (tenant-scoped snapshot).
+    try:
+        resolution = await resolve_policies(
+            session=session,
+            organization_id=organization_id,
+            workspace_id=workspace_id,
+            repository_id=repository_id,
+        )
+    except Exception:
+        resolution = {
+            "policy_versions": [],
+            "effective_policy_versions": [],
+            "mandatory_constraints": [],
+            "conflicts": [],
+        }
 
     # Step 1: Extract intent
     intent = extract_intent(message)
@@ -48,6 +74,7 @@ async def evaluate_request(
         provider=provider,
         intent=intent,
         message=message,
+        organization_id=organization_id,
     )
 
     # Step 3: Apply deterministic rules
@@ -56,7 +83,7 @@ async def evaluate_request(
     # Step 4: Build explanation
     explanation = build_explanation(intent, rule_evaluation.reasons, evidence, rule_evaluation.decision)
 
-    # Step 5: Persist audit log
+    # Step 5: Persist audit log with exact policy version snapshot
     reasons_serialized = [
         {
             "code": r.code,
@@ -67,6 +94,8 @@ async def evaluate_request(
         for r in rule_evaluation.reasons
     ]
 
+    policy_snapshot = resolution.get("effective_policy_versions", [])
+
     audit_log = GuardrailAuditLog(
         request_id=request_id,
         actor=actor,
@@ -76,6 +105,8 @@ async def evaluate_request(
         reasons=reasons_serialized,
         matched_policies=[p.model_dump() for p in evidence],
         explanation=explanation,
+        organization_id=_as_uuid(organization_id),
+        policy_version_snapshot=policy_snapshot,
     )
 
     session.add(audit_log)

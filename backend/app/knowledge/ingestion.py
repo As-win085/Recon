@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings
+from app.config import settings
 from app.models.knowledge import KnowledgeDocument, KnowledgeChunk
 from app.knowledge.parser import parse_markdown, DocumentParseError
 from app.knowledge.chunker import split_into_chunks

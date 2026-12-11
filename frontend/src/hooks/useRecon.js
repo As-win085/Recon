@@ -51,3 +51,7 @@ export function usePolicySearch() {
     mutationFn: (query) => reconApi.searchPolicies(query, 8),
   });
 }
+
+export function usePolicyManagement() {
+  return reconApi;
+}

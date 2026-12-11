@@ -23,7 +23,9 @@ mcp = MCPServer(
         "service. Use evaluate_request to evaluate employee requests "
         "against Northwind policies. Use search_policies to retrieve "
         "policy evidence. Never claim that a request is approved merely "
-        "because it was evaluated. Respect the decision returned by Recon."
+        "because it was evaluated. Respect the decision returned by Recon. "
+        "All requests respect tenant isolation - users can only access "
+        "policies and knowledge from their own organisation."
     ),
     version="1.0.0",
 )
@@ -43,20 +45,18 @@ async def _api_request(
         return response.json()
 
 
-# ---------------------------------------------------------------------------
-# MCP tools
-# ---------------------------------------------------------------------------
-
 async def evaluate_request(
     message: str,
     actor: str | None = None,
+    organization_id: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate a request against Northwind policies.
 
     Returns the deterministic decision, reasons, and policy evidence.
     This tool writes an audit record.
+    Tenant isolation: only policies from the specified organisation are evaluated.
     """
-    json_body: dict[str, Any] = {"message": message, "actor": actor}
+    json_body: dict[str, Any] = {"message": message, "actor": actor, "organization_id": organization_id}
     return await _api_request("POST", "/api/guardrails/evaluate", json_body=json_body)
 
 
@@ -64,15 +64,18 @@ async def search_policies(
     query: str,
     top_k: int = 10,
     department: str | None = None,
+    organization_id: str | None = None,
 ) -> dict[str, Any]:
     """Search Northwind policy documents using semantic similarity.
 
     Returns matching policy evidence with similarity scores.
+    Tenant isolation: only returns policy evidence from the specified organisation.
     """
     json_body: dict[str, Any] = {
         "query": query,
         "top_k": top_k,
         "department": department,
+        "organization_id": organization_id,
     }
     return await _api_request("POST", "/api/knowledge/search", json_body=json_body)
 

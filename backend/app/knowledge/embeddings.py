@@ -3,7 +3,7 @@ import hashlib
 
 from openai import AsyncOpenAI
 
-from app.config import Settings
+from app.config import settings
 
 
 class EmbeddingProvider(Protocol):
