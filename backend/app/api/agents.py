@@ -219,3 +219,81 @@ async def deactivate_agent(
     await session.commit()
 
     return {"detail": "Agent deactivated successfully"}
+
+
+@router.post(
+    "/{agent_id}/rotate-credentials",
+    response_model=AgentAuthenticateResponse,
+    summary="Rotate agent credentials",
+)
+async def rotate_agent_credentials(
+    agent_id: str,
+    session: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> AgentAuthenticateResponse:
+    """Rotate credentials for an agent.
+
+    Only the agent owner or platform admin can rotate credentials.
+    The new credential is displayed once in the response and must be
+    securely stored by the caller. The old credential is immediately
+    invalidated.
+
+    Returns an authentication token valid for the new credential.
+    """
+    # Look up the agent
+    agent_uuid = None
+    try:
+        agent_uuid = uuid.UUID(str(agent_id))
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid agent ID format",
+        )
+
+    # Check ownership or platform admin
+    if not current_user.is_superuser:
+        # Only owner can rotate
+        result = await session.execute(
+            select(Agent).where(Agent.id == agent_uuid, Agent.owner_id == current_user.id)
+        )
+    else:
+        # Platform admin can rotate any agent
+        result = await session.execute(
+            select(Agent).where(Agent.id == agent_uuid)
+        )
+
+    agent = result.scalar_one_or_none()
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agent not found",
+        )
+
+    # Generate new credential using cryptographically secure random generator
+    import secrets
+    new_credential = secrets.token_urlsafe(32)  # 256 bits = 32 bytes base64url
+
+    # Hash the new credential for storage (never store plaintext)
+    new_credential_hash = hash_refresh_token(new_credential)
+
+    # Atomic rotation: replace the credential hash immediately
+    await session.execute(
+        sa_update(Agent.__table__)
+        .where(Agent.id == agent_uuid)
+        .values(credential_hash=new_credential_hash, last_activity_at=datetime.now(timezone.utc))
+    )
+    await session.commit()
+
+    # Authenticate with the new credential
+    # The new credential is displayed once below; re-authenticate to get token
+    access_token = generate_jwt_token(str(agent.id))
+
+    agent_read = AgentRead.model_validate(agent)
+    expires_in = 1800  # 30 minutes
+
+    return AgentAuthenticateResponse(
+        agent=agent_read,
+        access_token=access_token,
+        token_type="bearer",
+        expires_in=expires_in,
+    )

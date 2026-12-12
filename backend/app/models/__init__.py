@@ -13,6 +13,11 @@ from app.models.repository import Repository, RepositoryCommit
 from app.models.session import UserSession
 from app.models.agent import Agent
 
+from app.models.execution_request import ExecutionRequest
+from app.models.execution_authorization import ExecutionAuthorization
+from app.models.execution_approval import ExecutionApproval
+from app.models.execution_record import ExecutionRecord
+
 __all__ = [
     "Base",
     "KnowledgeDocument",
@@ -34,4 +39,8 @@ __all__ = [
     "RepositoryCommit",
     "UserSession",
     "Agent",
+    "ExecutionRequest",
+    "ExecutionAuthorization",
+    "ExecutionApproval",
+    "ExecutionRecord",
 ]

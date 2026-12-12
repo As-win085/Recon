@@ -362,7 +362,7 @@ async def test_migration_003_compatible_with_002(
 
     config = Config(str(backend_dir / "alembic.ini"))
     # heads
-    heads = command heads(config)
+    heads = command.heads(config)
     # Verify the migration chain is correct
 
 

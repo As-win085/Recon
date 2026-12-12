@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 from mcp.server import MCPServer
 from mcp.server.models import InitializationOptions
+from mcp.server.streamablehttp import StreamableHTTPServer transport  # type: ignore
 
 RECON_API_URL = os.getenv(
     "RECON_API_URL",
@@ -41,7 +42,8 @@ async def _api_request(
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         url = f"{RECON_API_URL}{path}"
         response = await client.request(method, url, json=json_body)
-        response.raise_for_status()
+        if response.status_code != 200:
+            return {"error": response.status_code, "detail": response.text}
         return response.json()
 
 
@@ -124,13 +126,30 @@ audit_tool = mcp.tool(
 
 
 # ---------------------------------------------------------------------------
-# Server entry point
+# Server entry points
 # ---------------------------------------------------------------------------
 
-def main() -> None:
-    """Run the MCP server with stdio transport."""
+def main_stdio() -> None:
+    """Run the MCP server with stdio transport (for local/embedded clients)."""
     mcp.run(transport="stdio")
 
 
+def main_streamablehttp(
+    host: str = "0.0.0.0",
+    port: int = 8000,
+) -> None:
+    """Run the MCP server with streamable HTTP transport (for external clients).
+
+    Args:
+        host: Host address to bind.
+        port: Port number to listen on.
+    """
+    mcp.run(transport="streamable-http", host=host, port=port)
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "--http":
+        main_streamablehttp()
+    else:
+        main_stdio()

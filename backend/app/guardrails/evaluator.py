@@ -16,6 +16,7 @@ from app.schemas.guardrails import (
     GuardrailReason,
     PolicyEvidence,
 )
+from app.services.redaction import redaction, redact_sensitive_values
 
 
 def _as_uuid(value):
@@ -84,6 +85,10 @@ async def evaluate_request(
     explanation = build_explanation(intent, rule_evaluation.reasons, evidence, rule_evaluation.decision)
 
     # Step 5: Persist audit log with exact policy version snapshot
+    # Redact sensitive fields from input and explanation before persisting
+    redacted_message = redaction.redact_value(message)
+    redacted_explanation = redaction.redact_value(explanation)
+
     reasons_serialized = [
         {
             "code": r.code,
@@ -99,12 +104,12 @@ async def evaluate_request(
     audit_log = GuardrailAuditLog(
         request_id=request_id,
         actor=actor,
-        input_message=message,
+        input_message=redacted_message,
         intent=intent.model_dump(),
         decision=rule_evaluation.decision,
         reasons=reasons_serialized,
         matched_policies=[p.model_dump() for p in evidence],
-        explanation=explanation,
+        explanation=redacted_explanation,
         organization_id=_as_uuid(organization_id),
         policy_version_snapshot=policy_snapshot,
     )
@@ -116,7 +121,7 @@ async def evaluate_request(
         request_id=request_id,
         decision=rule_evaluation.decision,
         intent=intent,
-        explanation=explanation,
+        explanation=explanation,  # Unexplained response still available to caller
         reasons=rule_evaluation.reasons,
         matched_policies=evidence,
         evaluated_at=evaluated_at,

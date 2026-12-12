@@ -68,9 +68,12 @@ function Sidebar({ activeTab, setActiveTab }) {
   const items = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "assistant", label: "AI Assistant", icon: MessageSquare },
+    { id: "agents", label: "Agent Registry", icon: Shield },
     { id: "policies", label: "Policy Explorer", icon: BookOpen },
     { id: "policy-management", label: "Policy Management", icon: Shield },
     { id: "audit", label: "Audit History", icon: ClipboardList },
+    { id: "executions", label: "Execution History", icon: History },
+    { id: "approvals", label: "Approval Management", icon: ShieldAlert },
   ];
 
   return (
@@ -1024,6 +1027,10 @@ export default function App() {
       "AI Assistant",
       "Ask Recon to evaluate a request against Northwind policies.",
     ],
+    agents: [
+      "Agent Registry",
+      "View and manage registered coding agents and credentials.",
+    ],
     policies: [
       "Policy Explorer",
       "Search the indexed policy corpus used by the guardrails engine.",
@@ -1033,6 +1040,18 @@ export default function App() {
       "Create, publish, and manage organisation-specific policies with version control, assignments and exceptions.",
     ],
     audit: ["Audit History", "Review recorded decisions and evaluation explanations."],
+    executions: [
+      "Execution History",
+      "Governed execution state machine timeline and outcomes.",
+    ],
+    approvals: [
+      "Approval Management",
+      "View and manage pending execution approvals.",
+    ],
+    metrics: [
+      "Metrics Dashboard",
+      "Organisation-scoped execution metrics and decision distribution.",
+    ],
   };
 
   const [title, subtitle] = pageInfo[activeTab] || pageInfo.overview;
@@ -1060,13 +1079,21 @@ export default function App() {
             </div>
           )}
 
+          {activeTab === "agents" && <AgentRegistry />}
+
           {activeTab === "policies" && <PolicyExplorer />}
 
 {activeTab === "policy-management" && (
   <PolicyManagementPage />
 )}
 
+          {activeTab === "executions" && <ExecutionHistory />}
+
+          {activeTab === "approvals" && <ApprovalManagement />}
+
           {activeTab === "audit" && <AuditPanel />}
+
+          {activeTab === "metrics" && <MetricsDashboard />}
         </div>
 
         <footer className="app-footer">

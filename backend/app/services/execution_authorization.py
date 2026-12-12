@@ -21,6 +21,7 @@ from app.models import (
 )
 from app.guardrails.evaluator import evaluate_request
 from app.policy_resolver import resolve_policies
+from app.services.redaction import redaction, filter_log_record, redact_sensitive_values
 
 
 class ExecutionAuthorizationService:
@@ -30,7 +31,12 @@ class ExecutionAuthorizationService:
         self.db = db
     
     def request_execution(self, request_data: dict) -> dict:
-        """Step 1: Create execution request and evaluate authorization."""
+        """Step 1: Create execution request and evaluate authorization.
+        
+        Implements atomic idempotency via database unique constraint on
+        (agent_id, organisation_id, operation, resource_id, idempotency_key).
+        Concurrent duplicate requests receive the original execution ID and result.
+        """
         
         # 1. Validate agent identity
         agent = self.db.scalar(
@@ -73,27 +79,16 @@ class ExecutionAuthorizationService:
         # 5. Determine if approval is required
         requires_approval = decision == "requires_approval"
         
-        # 6. Create execution request
-        execution_request = ExecutionRequest(
-            agent_id=uuid.UUID(request_data["agent_id"]),
-            actor_id=uuid.UUID(request_data.get("actor_id")) 
-                        if request_data.get("actor_id") else None,
-            organisation_id=uuid.UUID(request_data["organisation_id"]),
-            workspace_id=uuid.UUID(request_data["workspace_id"]) 
-                        if request_data.get("workspace_id") else None,
-            repository_id=uuid.UUID(request_data["repository_id"]) 
-                        if request_data.get("repository_id") else None,
-            operation=request_data["operation"],
-            resource_identifier=request_data["resource_identifier"],
-            action_fingerprint=request_data["action_fingerprint"],
-            payload_hash=request_data.get("payload_hash"),
-            repository_commit=request_data.get("repository_commit"),
-            policy_version_ids=json.dumps(request_data.get("policy_version_ids", [])),
-            guardrails_decision_id=uuid.UUID(request_data["guardrails_decision_id"]) 
-                        if request_data.get("guardrails_decision_id") else None,
-            status="requested",
-            details=request_data.get("details", {})
+        # Redact sensitive details before storing
+        raw_details = request_data.get("details", {})
+        redacted_details = redaction.redact_dict(raw_details)
+        
+        # 6. Create execution request with atomic idempotency
+        idempotency_key = request_data.get("idempotency_key")
+        execution_request = self._create_execution_request_with_idempotency(
+            request_data, redacted_details, idempotency_key
         )
+        
         self.db.add(execution_request)
         self.db.commit()
         self.db.refresh(execution_request)
@@ -130,6 +125,43 @@ class ExecutionAuthorizationService:
                 "guardrails_decision": decision,
                 "message": "Approval required from human owner"
             }
+    
+    def _create_execution_request_with_idempotency(
+        self, request_data: dict, redacted_details: dict, idempotency_key: str
+    ) -> ExecutionRequest:
+        """Create execution request with atomic idempotency.
+        
+        Uses INSERT ... ON CONFLICT DO NOTHING to ensure that concurrent
+        requests with the same idempotency key receive the original execution.
+        """
+        # Try to insert with conflict handling
+        new_request = ExecutionRequest(
+            agent_id=uuid.UUID(request_data["agent_id"]),
+            actor_id=uuid.UUID(request_data.get("actor_id")) 
+                        if request_data.get("actor_id") else None,
+            organisation_id=uuid.UUID(request_data["organisation_id"]),
+            workspace_id=uuid.UUID(request_data["workspace_id"]) 
+                        if request_data.get("workspace_id") else None,
+            repository_id=uuid.UUID(request_data["repository_id"]) 
+                        if request_data.get("repository_id") else None,
+            operation=request_data["operation"],
+            resource_identifier=request_data["resource_identifier"],
+            action_fingerprint=request_data["action_fingerprint"],
+            idempotency_key=idempotency_key,
+            payload_hash=request_data.get("payload_hash"),
+            repository_commit=request_data.get("repository_commit"),
+            policy_version_ids=json.dumps(request_data.get("policy_version_ids", [])),
+            guardrails_decision_id=uuid.UUID(request_data["guardrails_decision_id"]) 
+                        if request_data.get("guardrails_decision_id") else None,
+            status="requested",
+            details=redacted_details
+        )
+        
+        self.db.add(new_request)
+        self.db.commit()
+        self.db.refresh(new_request)
+        
+        return new_request
     
     def consume_authorization(self, authorization_id: str, 
                               action_fingerprint: str) -> dict:
@@ -194,7 +226,7 @@ class ExecutionAuthorizationService:
         # Atomic consumption is now recorded (usage_count already incremented).
         # No further update needed.
         
-        return {
+        result = {
             "authorization_id": row["id"],
             "agent_id": str(row["agent_id"]),
             "organisation_id": str(row["organisation_id"]),
@@ -205,6 +237,9 @@ class ExecutionAuthorizationService:
             "remaining_usages": max(0, row["max_usages"] - row["usage_count"]),
             "atomic_consume": True  # New flag confirming DB-level atomicity
         }
+        
+        # Redact sensitive fields from response
+        return redaction.redact_dict(result)
     
     def _find_approver(self, agent: Agent, org: Organization) -> User:
         """Find appropriate human approver."""

@@ -20,6 +20,7 @@ from app.schemas.execution import (
 from app.models import Agent, Organization, User
 from app.services.execution_authorization import ExecutionAuthorizationService
 from app.services.execution_gateway import ExecutionGateway
+from app.services.redaction import redaction, redact_sensitive_values
 from app.core.dependencies import get_current_agent
 
 
@@ -41,7 +42,9 @@ async def authorize_execution(
     5. Issue short-lived, single-use authorization token
     """
     service = ExecutionAuthorizationService(db)
-    return await service.request_execution(request.dict())
+    result = await service.request_execution(request.dict())
+    # Redact sensitive fields from response
+    return redaction.redact_dict(result)
 
 
 @router.post("/authorizations/{auth_id}/consume", 
@@ -62,7 +65,9 @@ async def consume_authorization(
     - Fingerprint matches approved action
     """
     service = ExecutionAuthorizationService(db)
-    return await service.consume_authorization(auth_id, request.action_fingerprint)
+    result = await service.consume_authorization(auth_id, request.action_fingerprint)
+    # Redact sensitive fields from response
+    return redaction.redact_dict(result)
 
 
 @router.post("/execute", response_model=ExecutionResult)
@@ -96,7 +101,8 @@ async def execute_authorized(
     # 3. Record execution in database
     # (Would insert into execution_records table)
     
-    return ExecutionResult(
+    # Build response with redaction
+    response = ExecutionResult(
         execution_id=auth_result["authorization_id"],
         status=execution_result["status"],
         output=execution_result.get("output", ""),
@@ -105,6 +111,9 @@ async def execute_authorized(
         completed_at=datetime.now(timezone.utc),
         audit_snapshot=execution_result.get("audit_snapshot", {})
     )
+    
+    # Redact sensitive fields from response
+    return redaction.redact_dict(response.model_dump())
 
 
 @router.post("/{execution_id}/approve", response_model=ApprovalResponse)
@@ -266,12 +275,20 @@ async def mcp_request_authorization(
         "payload_hash": None,
         "guardrails_decision_id": None
     })
+    # Redact sensitive fields from response
+    redacted = redaction.redact_dict({
+        "authorization_id": auth_result["authorization_id"],
+        "authorization_token": auth_result["authorization_token"],
+        "expires_at": auth_result["expires_at"],
+        "requires_approval": auth_result["requires_approval"],
+        "guardrails_decision": auth_result["guardrails_decision"]
+    })
     return MCPExecutionResponse(
-        authorization_id=auth_result["authorization_id"],
-        authorization_token=auth_result["authorization_token"],
-        expires_at=datetime.fromisoformat(auth_result["expires_at"]),
-        requires_approval=auth_result["requires_approval"],
-        guardrails_decision=auth_result["guardrails_decision"]
+        authorization_id=redacted["authorization_id"],
+        authorization_token=redacted["authorization_token"],
+        expires_at=redacted["expires_at"],
+        requires_approval=redacted["requires_approval"],
+        guardrails_decision=redacted["guardrails_decision"]
     )
 
 
@@ -298,7 +315,8 @@ async def mcp_execute_authorized(
         request.execution_context
     )
     
-    return ExecutionResult(
+    # Build response with redaction
+    response = ExecutionResult(
         execution_id=auth_result["authorization_id"],
         status=exec_result["status"],
         output=exec_result.get("output", ""),
@@ -307,6 +325,9 @@ async def mcp_execute_authorized(
         completed_at=datetime.now(timezone.utc),
         audit_snapshot=exec_result.get("audit_snapshot", {})
     )
+    
+    # Redact sensitive fields from response
+    return redaction.redact_dict(response.model_dump())
 
 
 @router.get("/mcp/status/{execution_id}", response_model=MCPExecutionStatus)

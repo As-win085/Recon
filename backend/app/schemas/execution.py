@@ -279,7 +279,7 @@ class SandboxConfig(BaseModel):
     )
     allowed_commands: List[str] = Field(
         default_factory=lambda: ["ls", "cat", "head", "tail", "wc"],
-        description "Allowed command whitelist"
+        description="Allowed command whitelist"
     )
     network_restricted: bool = Field(
         True, description="Whether network access is restricted"

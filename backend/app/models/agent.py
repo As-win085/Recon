@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, DateTime, Boolean, JSON, ForeignKey
+from sqlalchemy import String, Text, DateTime, Boolean, Integer, JSON, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import ForeignKey as SQLForeignKey
 from app.models import Base
 
 
@@ -20,6 +21,7 @@ class Agent(Base):
         kind: Type of agent (e.g. 'coding', 'analysis', 'automation').
         capabilities: JSON-defined agent capabilities/scopes.
         credential_hash: Hashed API key or token for authentication.
+        credential_version: Version counter for credential rotation invalidation.
         is_active: Whether the agent can currently act.
         last_activity_at: Timestamp of last agent activity.
         created_at: Registration timestamp.
@@ -61,6 +63,12 @@ class Agent(Base):
         nullable=False,
     )
 
+    credential_version = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="0",
+    )
+
     is_active = mapped_column(
         Boolean,
         nullable=False,
@@ -85,6 +93,9 @@ class Agent(Base):
 
     # Relationships
     owner = relationship("User", back_populates="agents")
+    execution_requests = relationship("ExecutionRequest", back_populates="agent", passive_deletes=True)
+    authorizations = relationship("ExecutionAuthorization", back_populates="agent", passive_deletes=True)
+    execution_records = relationship("ExecutionRecord", back_populates="agent", passive_deletes=True)
 
     def __repr__(self) -> str:
         return f"<Agent name={self.name} kind={self.kind} owner_id={self.owner_id}>"
